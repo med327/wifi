@@ -18,8 +18,10 @@ jobs:
       - name: Download Kernel Source & Clang
         run: |
           mkdir -p ~/kernel && cd ~/kernel
-          HOST="https://googlesource.com"
-          BASE="https://$HOST"
+          H1="android"
+          H2="googlesource.com"
+          BASE="https://${H1}.${H2}"
+          
           curl -L "$BASE/kernel/common/+archive/be074b05e5af.tar.gz" -o kernel.tar.gz
           tar -xzf kernel.tar.gz
           git clone --depth=1 "$BASE/platform/prebuilts/clang/host/linux-x86" -b android13-release ~/clang
