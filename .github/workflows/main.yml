@@ -35,11 +35,9 @@ jobs:
           ./scripts/config --set-str SYSTEM_REVOCATION_KEYS ""
           ./scripts/config --set-str UNUSED_KSYMS_WHITELIST ""
           ./scripts/config --disable MODULE_SIG
-          ./scripts/config --disable LTO_CLANG_FULL
-          ./scripts/config --disable LTO_CLANG_THIN
-          ./scripts/config --enable LTO_NONE
-          ./scripts/config --disable CFI_CLANG
-          ./scripts/config --disable DEBUG_INFO_BTF
+          ./scripts/config --enable NETDEVICES
+          ./scripts/config --enable WLAN
+          ./scripts/config --enable WLAN_VENDOR_ATH
           ./scripts/config --module RFKILL
           ./scripts/config --module CFG80211
           ./scripts/config --module MAC80211
@@ -57,7 +55,7 @@ jobs:
           cd ~/kernel
           CLANG_DIR=$(find ~/clang -maxdepth 1 -type d -name "clang-r*" | head -n 1)
           export PATH="$CLANG_DIR/bin:$PATH"
-          make -j1 ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=net/rfkill modules
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=net/wireless modules
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=net/mac80211 modules
