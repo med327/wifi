@@ -21,7 +21,6 @@ jobs:
           H1="android"
           H2="googlesource.com"
           BASE="https://${H1}.${H2}"
-          
           curl -L "$BASE/kernel/common/+archive/be074b05e5af.tar.gz" -o kernel.tar.gz
           tar -xzf kernel.tar.gz
           git clone --depth=1 "$BASE/platform/prebuilts/clang/host/linux-x86" -b android13-release ~/clang
@@ -32,6 +31,9 @@ jobs:
           zcat $GITHUB_WORKSPACE/config.gz > .config
           ./scripts/config --set-str LOCALVERSION "-android13-8-00008-gbe074b05e5af-ab12096863"
           ./scripts/config --disable LOCALVERSION_AUTO
+          ./scripts/config --set-str SYSTEM_TRUSTED_KEYS ""
+          ./scripts/config --set-str SYSTEM_REVOCATION_KEYS ""
+          ./scripts/config --disable MODULE_SIG
           ./scripts/config --module RFKILL
           ./scripts/config --module CFG80211
           ./scripts/config --module MAC80211
@@ -42,18 +44,18 @@ jobs:
           ./scripts/config --module ATH9K_HTC
           CLANG_DIR=$(find ~/clang -maxdepth 1 -type d -name "clang-r*" | head -n 1)
           export PATH="$CLANG_DIR/bin:$PATH"
-          make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+          make ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 olddefconfig
 
       - name: Build Modules
         run: |
           cd ~/kernel
           CLANG_DIR=$(find ~/clang -maxdepth 1 -type d -name "clang-r*" | head -n 1)
           export PATH="$CLANG_DIR/bin:$PATH"
-          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
-          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=net/rfkill modules
-          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=net/wireless modules
-          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=net/mac80211 modules
-          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=drivers/net/wireless/ath modules
+          make -j$(nproc) ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 modules_prepare
+          make -j$(nproc) ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 M=net/rfkill modules
+          make -j$(nproc) ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 M=net/wireless modules
+          make -j$(nproc) ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 M=net/mac80211 modules
+          make -j$(nproc) ARCH=arm64 CC=clang LD=ld.lld LLVM=1 LLVM_IAS=1 M=drivers/net/wireless/ath modules
 
       - name: Collect .ko files
         run: |
