@@ -1,0 +1,63 @@
+name: Build AR9271 Modules for Buzz 7 Prime
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 unzip zstd
+
+      - name: Download Kernel Source & Clang
+        run: |
+          mkdir -p ~/kernel && cd ~/kernel
+          curl -L "https://googlesource.com" -o kernel.tar.gz
+          tar -xzf kernel.tar.gz
+          git clone --depth=1 https://googlesource.com -b android13-release ~/clang
+
+      - name: Configure Kernel
+        run: |
+          cd ~/kernel
+          zcat $GITHUB_WORKSPACE/config.gz > .config
+          ./scripts/config --set-str LOCALVERSION "-android13-8-00008-gbe074b05e5af-ab12096863"
+          ./scripts/config --disable LOCALVERSION_AUTO
+          ./scripts/config --module RFKILL
+          ./scripts/config --module CFG80211
+          ./scripts/config --module MAC80211
+          ./scripts/config --disable MAC80211_LEDS
+          ./scripts/config --module ATH_COMMON
+          ./scripts/config --module ATH9K_HW
+          ./scripts/config --module ATH9K_COMMON
+          ./scripts/config --module ATH9K_HTC
+          CLANG_DIR=$(find ~/clang -maxdepth 1 -type d -name "clang-r*" | head -n 1)
+          export PATH="$CLANG_DIR/bin:$PATH"
+          make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
+
+      - name: Build Modules
+        run: |
+          cd ~/kernel
+          CLANG_DIR=$(find ~/clang -maxdepth 1 -type d -name "clang-r*" | head -n 1)
+          export PATH="$CLANG_DIR/bin:$PATH"
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=net/rfkill modules
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=net/wireless modules
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=net/mac80211 modules
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 M=drivers/net/wireless/ath modules
+
+      - name: Collect .ko files
+        run: |
+          mkdir -p ~/output
+          find ~/kernel -name "*.ko" -exec cp {} ~/output/ \;
+
+      - name: Upload Modules Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ar9271-buzz7-modules
+          path: ~/output/*.ko
