@@ -1,4 +1,4 @@
-name: Build AR9271 Modules for Buzz 7 Prime
+name: Build Exact ABI AR9271 Modules
 
 on:
   workflow_dispatch:
@@ -13,7 +13,35 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 unzip zstd dwarves
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 python3-pip unzip zstd dwarves binutils-aarch64-linux-gnu
+          pip3 install git+https://github.com
+
+      - name: Extract Real Kernel & Generate Module.symvers
+        run: |
+          mkdir -p ~/extract && cd ~/extract
+          cat $GITHUB_WORKSPACE/boot_part_* > boot_orig.img
+          gunzip -c $GITHUB_WORKSPACE/kallsyms.txt.gz > kallsyms.txt
+          vmlinux-to-elf --kallsyms kallsyms.txt boot_orig.img vmlinux.elf
+          python3 -c '
+          import struct, subprocess
+          out = subprocess.check_output(["aarch64-linux-gnu-readelf", "-sW", "vmlinux.elf"]).decode()
+          syms = {}
+          crcs = {}
+          for line in out.splitlines():
+              parts = line.split()
+              if len(parts) >= 8 and parts[1].isalnum():
+                  val = int(parts[1], 16)
+                  name = parts[7]
+                  if name.startswith("__crc_"):
+                      crcs[name[6:]] = val
+                  elif parts[3] in ("FUNC", "OBJECT") and parts[6] != "UND":
+                      syms[name] = "EXPORT_SYMBOL"
+          with open("Module.symvers", "w") as f:
+              for name, crc in crcs.items():
+                  exp = syms.get(name, "EXPORT_SYMBOL")
+                  f.write(f"0x{crc:08x}\t{name}\tvmlinux\t{exp}\t\n")
+          print("Extracted symbols:", len(crcs))
+          '
 
       - name: Download Kernel Source & Clang
         run: |
@@ -39,7 +67,6 @@ jobs:
           ./scripts/config --enable NETDEVICES
           ./scripts/config --enable WLAN
           ./scripts/config --enable WLAN_VENDOR_ATH
-          ./scripts/config --module RFKILL
           ./scripts/config --module CFG80211
           ./scripts/config --module MAC80211
           ./scripts/config --disable MAC80211_LEDS
@@ -51,13 +78,13 @@ jobs:
           export PATH="$CLANG_DIR/bin:$PATH"
           make ARCH=arm64 LLVM=1 LLVM_IAS=1 olddefconfig
 
-      - name: Build Modules
+      - name: Build Modules with Real Symvers
         run: |
           cd ~/kernel
           CLANG_DIR=$(find ~/clang -maxdepth 1 -type d -name "clang-r*" | head -n 1)
           export PATH="$CLANG_DIR/bin:$PATH"
-          make -j1 ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
-          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=net/rfkill modules
+          make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 modules_prepare
+          cp ~/extract/Module.symvers ~/kernel/Module.symvers
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=net/wireless modules
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=net/mac80211 modules
           make -j$(nproc) ARCH=arm64 LLVM=1 LLVM_IAS=1 KBUILD_MODPOST_WARN=1 M=drivers/net/wireless/ath modules
@@ -70,5 +97,5 @@ jobs:
       - name: Upload Modules Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: ar9271-buzz7-modules
+          name: ar9271-exact-abi-modules
           path: ~/output/*.ko
