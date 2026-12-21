@@ -21,41 +21,57 @@ jobs:
           cat $GITHUB_WORKSPACE/boot_part_* > boot_orig.img
           gunzip -c $GITHUB_WORKSPACE/kallsyms.txt.gz > kallsyms.txt
           python3 -c '
-          import struct, subprocess
+          import gzip, struct, subprocess
 
           with open("boot_orig.img", "rb") as f:
               boot = f.read()
 
-          # Find LZ4 legacy frame (02 21 4c 18) inside boot.img
-          idx = boot.find(b"\x02\x21\x4c\x18")
-          if idx == -1:
-              raise RuntimeError("LZ4 kernel not found in boot.img")
-          with open("kernel.lz4", "wb") as f:
-              f.write(boot[idx:])
+          kdata = None
+          for off in range(0, min(len(boot), 0x10000), 0x800):
+              if boot[off+0x38:off+0x3c] == b"ARM\x64":
+                  kdata = boot[off:]
+                  print("Found uncompressed ARM64 kernel at", hex(off))
+                  break
 
-          subprocess.run(["lz4", "-d", "-f", "kernel.lz4", "kernel.raw"], check=True)
-          with open("kernel.raw", "rb") as f:
-              kdata = f.read()
+          if kdata is None:
+              idx = boot.find(b"\x1f\x8b\x08")
+              if idx != -1:
+                  kdata = gzip.decompress(boot[idx:])
+                  print("Found GZIP kernel at", hex(idx))
 
-          # Parse kallsyms
+          if kdata is None:
+              idx = boot.find(b"\x02\x21\x4c\x18")
+              if idx != -1:
+                  with open("k.lz4", "wb") as f:
+                      f.write(boot[idx:])
+                  subprocess.run(["lz4", "-d", "-f", "k.lz4", "k.raw"], check=True)
+                  kdata = open("k.raw", "rb").read()
+                  print("Found LZ4 kernel at", hex(idx))
+
+          if kdata is None:
+              raise RuntimeError("Could not locate kernel image")
+
           sym_addr = {}
-          addr_sym = {}
+          crcs = {}
           for line in open("kallsyms.txt"):
               p = line.split()
               if len(p) >= 3:
                   a = int(p[0], 16)
-                  sym_addr[p[2]] = a
-                  addr_sym[a] = p[2]
+                  stype = p[1]
+                  name = p[2]
+                  sym_addr[name] = a
+                  if name.startswith("__crc_") and stype in ("A", "a"):
+                      crcs[name[6:]] = a & 0xffffffff
 
-          base = sym_addr["_text"]
-          crcs = {}
-          for name, addr in sym_addr.items():
-              if name.startswith("__crc_"):
-                  off = addr - base
-                  if 0 <= off <= len(kdata) - 4:
-                      crc = struct.unpack("<I", kdata[off:off+4])[0]
-                      crcs[name[6:]] = crc
+          if len(crcs) < 100:
+              base = sym_addr["_text"]
+              for name, addr in sym_addr.items():
+                  if name.startswith("__crc_"):
+                      off = addr - base
+                      if 0 <= off <= len(kdata) - 4:
+                          crcs[name[6:]] = struct.unpack("<I", kdata[off:off+4])[0]
 
+          assert len(crcs) > 100, "No CRCs extracted"
           with open("Module.symvers", "w") as f:
               for name, crc in crcs.items():
                   f.write(f"0x{crc:08x}\t{name}\tvmlinux\tEXPORT_SYMBOL\t\n")
