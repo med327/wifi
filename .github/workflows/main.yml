@@ -24,8 +24,7 @@ jobs:
         run: |
           mkdir -p ~/extract && cd ~/extract
           cat $GITHUB_WORKSPACE/boot_part_* > boot_orig.img
-          gunzip -c $GITHUB_WORKSPACE/kallsyms.txt.gz > kallsyms.txt
-          vmlinux-to-elf --kallsyms kallsyms.txt boot_orig.img vmlinux.elf
+          vmlinux-to-elf boot_orig.img vmlinux.elf
           python3 -c '
           import subprocess
           out = subprocess.check_output(["aarch64-linux-gnu-readelf", "-sW", "vmlinux.elf"]).decode()
