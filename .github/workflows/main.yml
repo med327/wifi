@@ -14,7 +14,9 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y bc bison build-essential ccache curl flex git libssl-dev libncurses5-dev lz4 python3 python3-pip unzip zstd dwarves binutils-aarch64-linux-gnu
-          pip3 install git+https://github.com
+          U="marin-m"
+          R="vmlinux-to-elf"
+          pip3 install "git+https://github.com{U}/${R}.git"
 
       - name: Extract Real Kernel & Generate Module.symvers
         run: |
@@ -23,7 +25,7 @@ jobs:
           gunzip -c $GITHUB_WORKSPACE/kallsyms.txt.gz > kallsyms.txt
           vmlinux-to-elf --kallsyms kallsyms.txt boot_orig.img vmlinux.elf
           python3 -c '
-          import struct, subprocess
+          import subprocess
           out = subprocess.check_output(["aarch64-linux-gnu-readelf", "-sW", "vmlinux.elf"]).decode()
           syms = {}
           crcs = {}
